@@ -1,0 +1,160 @@
+version: "3.8"
+
+services:
+  __APP_ID__:
+    # ChronoFrame 1.3.1, a self-hosted
+    # photo gallery (Live/Motion Photos,
+    # EXIF parsing, albums, map explore),
+    # packaged unmodified from the
+    # upstream author's Docker Hub image
+    # hoshinosuzumi/chronoframe:1.3.1,
+    # version-pinned for amd64 and arm64
+    # (verified from the Docker Hub API),
+    # not latest. Licence: AGPL-3.0-only
+    # (upstream LICENSE bundled verbatim
+    # as upstream-LICENSE.txt; two small
+    # upstream packages are MIT, see the
+    # upstream LICENSING.md in the image);
+    # ChronoFrame is a project of
+    # HoshinoSuzumi. No external database
+    # is needed: the app uses an embedded
+    # SQLite database in the app data
+    # folder (verified live).
+    image: hoshinosuzumi/chronoframe:1.3.1
+    container_name: __APP_ID__
+    restart: unless-stopped
+    # One mount: the app data folder is
+    # /app/data in the container. It
+    # holds the SQLite database,
+    # settings, the generated session
+    # password and app secret (both mode
+    # 600, verified live), logs and,
+    # with the local storage choice
+    # below, your photos under
+    # /app/data/storage. Privacy:
+    # deleting the app data folder
+    # deletes the database, settings,
+    # generated secrets, logs and local
+    # photos together.
+    volumes:
+      - /Volume1/DockerAppData/__APP_ID__/data:/app/data
+    # Web UI: <NAS>:18629/ (3000 inside
+    # the container). No other port is
+    # published. Authentication,
+    # verified live: there is no fixed
+    # default account. On first start
+    # every page redirects to the setup
+    # wizard at /onboarding, where you
+    # create the administrator (email
+    # and password of your choice) and
+    # choose storage; enter the local
+    # path /app/data/storage so photos
+    # stay in the app data folder on
+    # this NAS. IMPORTANT first-setup
+    # race: until you finish the wizard,
+    # anyone who can reach port 18629
+    # could complete it first and become
+    # the administrator, so open the
+    # wizard and finish setup
+    # immediately after installing, on a
+    # trusted LAN. Once setup completes
+    # the wizard endpoints refuse
+    # further changes (HTTP 403,
+    # verified live), the dashboard and
+    # uploads require the administrator
+    # login, and there is no public
+    # registration. The gallery itself
+    # is public-facing by design: anyone
+    # who can reach the port can browse
+    # published photos and albums
+    # without logging in; hide albums or
+    # protect them with an album
+    # password for anything private.
+    # The connection is unencrypted
+    # HTTP, so use it only on a trusted
+    # LAN and never expose port 18629
+    # to the internet.
+    ports:
+      - "18629:3000"
+    # No secret is written in this file.
+    # The app generates its session
+    # password and app secret into the
+    # app data folder on first start
+    # (mode 600) and they never appear
+    # in the container log (verified
+    # live). Third-party API disclosure:
+    # S3, OpenList, CDN, GitHub OAuth,
+    # custom analytics scripts and
+    # Matomo are all disabled or empty
+    # by default and this package
+    # configures none of them (GitHub
+    # OAuth endpoint answers 403
+    # disabled, verified live); they
+    # only connect if you configure them
+    # yourself in the dashboard, and
+    # then photos or login data go to
+    # the service you chose. Map tiles
+    # are not loaded until you add a
+    # MapTiler/Mapbox token or a custom
+    # style URL; the visitor's browser
+    # then contacts that map provider.
+    # One external connection IS on by
+    # default: when an uploaded photo
+    # carries GPS coordinates, the app
+    # reverse-geocodes them through the
+    # public OpenStreetMap Nominatim
+    # service (nominatim.openstreetmap
+    # .org), sending the coordinates;
+    # set a Mapbox token or your own
+    # Nominatim URL in the dashboard to
+    # change that, or enable the
+    # auto-erase-location privacy
+    # setting / remove GPS data before
+    # upload if you do not want
+    # coordinates sent. No telemetry is
+    # sent by this package.
+    environment:
+      - TZ=${TZ:-Asia/Shanghai}
+    # user: "0:0" is DELIBERATE and
+    # only for startup: the upstream
+    # image is a scratch image with no
+    # shell, no /etc/passwd and no
+    # non-root user, so the Node wrapper
+    # below creates the storage folder,
+    # fixes app data ownership to uid
+    # 1000 and then drops to uid/gid
+    # 1000 before the server serves
+    # requests (root fallback only if
+    # the drop is unavailable).
+    user: "0:0"
+    entrypoint:
+      - /usr/bin/node
+      - -e
+      - |
+        const fs=require('fs'),path=require('path');
+        function walk(p){try{const s=fs.statSync(p);if(s.uid!==1000||s.gid!==1000){try{fs.chownSync(p,1000,1000)}catch(e){}}if(s.isDirectory()){for(const n of fs.readdirSync(p))walk(path.join(p,n));}}catch(e){}}
+        try{fs.mkdirSync('/app/data/storage',{recursive:true});}catch(e){}
+        walk('/app/data');
+        try{process.setgid(1000);process.setuid(1000);}catch(e){console.log('[tos] uid drop unavailable, continuing as root');}
+        import('/app/.output/server/index.mjs');
+    # Healthcheck: the scratch image has
+    # no shell, curl or wget (verified),
+    # so the bundled Node runtime probes
+    # the app itself over HTTP on
+    # 127.0.0.1:3000. The root page
+    # answers 302 to the setup wizard
+    # before setup and 200 after it
+    # (both verified live), so any
+    # status below 500 means the server
+    # is up. No external connection.
+    healthcheck:
+      test: ["CMD", "/usr/bin/node", "-e", "fetch('http://127.0.0.1:3000/').then(r=>process.exit(r.status<500?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+
+x-app-meta:
+  web:
+    port: 18629
+    protocol: http

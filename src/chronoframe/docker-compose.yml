@@ -115,18 +115,19 @@ services:
     # sent by this package.
     environment:
       - TZ=${TZ:-Asia/Shanghai}
-    # user: "0:0" is DELIBERATE and
-    # only for startup: the upstream
-    # image is a scratch image with no
-    # shell, no /etc/passwd and no
-    # non-root user, so the Node wrapper
-    # below creates the storage folder,
-    # fixes app data ownership to uid
-    # 1000 and then drops to uid/gid
-    # 1000 before the server serves
-    # requests (root fallback only if
-    # the drop is unavailable).
-    user: "0:0"
+    # Non-root (V1 rectification):
+    # the upstream image is a
+    # scratch image with no shell,
+    # no /etc/passwd and no
+    # non-root user, so the Node
+    # wrapper below creates the
+    # storage folder in the app
+    # data folder (which the
+    # installer gives to uid
+    # 1000) and then runs the
+    # server as uid/gid 1000,
+    # never as root.
+    user: "1000:1000"
     entrypoint:
       - /usr/bin/node
       - -e
